@@ -23,6 +23,27 @@ phase() { current_phase=$1; printf 'phase=%s status=%s\n' "$1" "${2:-ok}"; }
 trap 'code=$?; failure "$code" "$LINENO" "$BASH_COMMAND"' ERR
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 
+# What is left that needs the network runs in Termux (its own resolver works where the guest's does not): the proot-distro
+# and python packages, and the Ubuntu image on a first install. A name that does not resolve is reported here within
+# seconds, with the host name, instead of after minutes of retries inside a package manager.
+need_network() {
+    local what=$1 url=$2 host code
+    command -v curl >/dev/null || return 0
+    host=${url#*://}; host=${host%%/*}
+    phase 'Checking network' running
+    code=0
+    curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -I "$url" 2>/dev/null || code=$?
+    case $code in
+        6) die "Network check failed: could not resolve host $host ($what). Connect to the internet and try again." ;;
+        5|7) die "Network check failed: failed to connect to $host ($what). Connect to the internet and try again." ;;
+        28) die "Network check failed: timed out connecting to $host ($what). Connect to the internet and try again." ;;
+    esac
+}
+
+termux_mirror() {
+    awk '/^deb /{ print $2; exit }' "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null || true
+}
+
 ensure_distro() {
     local login_error listing
     if login_error=$(proot-distro login "$distro" -- /usr/bin/true 2>&1); then
@@ -37,6 +58,10 @@ ensure_distro() {
         printf '%s\n' "$login_error" >&2
         return 1
     fi
+    phase 'Installing Ubuntu' running
+    # proot-distro reuses an image it has downloaded before; only a first download needs the network.
+    compgen -G "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/dlcache/ubuntu*" >/dev/null \
+        || need_network 'Ubuntu image' https://github.com
     proot-distro install ubuntu:24.04 --name "$distro"
 }
 
@@ -60,7 +85,9 @@ install_python_runtime() {
     [[ -s /mnt/mod-builder/wheels/unitypy-1.25.2-cp312-cp312-linux_aarch64.whl ]] || die 'UnityPy ARM64 wheel is missing.'
     [[ -s /mnt/mod-builder/requirements.lock ]] || die 'Python dependency lock is missing.'
     python3 -m venv "$venv"
-    "$venv/bin/python" -m pip install --require-hashes -r /mnt/mod-builder/requirements.lock
+    # Every wheel is in the release: nothing is downloaded, so this works where the guest cannot resolve names.
+    "$venv/bin/python" -m pip install --disable-pip-version-check --no-index --find-links /mnt/mod-builder/wheels \
+        --progress-bar off --require-hashes -r /mnt/mod-builder/requirements.lock
 }
 
 verify_runtime() {
@@ -71,16 +98,35 @@ verify_runtime() {
     "$target/mongo/usr/bin/mongod" --version >/dev/null
     "$venv/bin/python" -c 'import platform, sys, importlib.metadata; import Crypto, UnityPy, mitmproxy; assert sys.version_info[:2] == (3, 12) and platform.machine() in ("aarch64", "arm64"), "Python 3.12 ARM64 is required"; assert importlib.metadata.version("UnityPy") == "1.25.2", "Incorrect UnityPy version"'
     "$venv/bin/python" -m pip check
-    dotnet --list-runtimes | grep -q '^Microsoft.AspNetCore.App 10\.' || die '.NET 10 ASP.NET runtime is missing.'
+    dotnet --list-runtimes | grep -q '^Microsoft.AspNetCore.App 8\.' || die '.NET 8 ASP.NET runtime is missing.'
+}
+
+# The .NET runtime, Python with venv and MongoDB's libraries come from the release (runtime/debs, bound at /mnt/guest-debs),
+# installed through a local apt repository: apt never talks to the network, so nothing depends on the guest's DNS.
+install_guest_packages() {
+    local repo=/mnt/guest-debs state=/tmp/infinite-loop-apt
+    local -a roots
+    [[ -s $repo/Packages && -s $repo/install-roots.txt ]] || die 'The offline package set is missing from the release.'
+    mkdir -p "$state/lists/partial"
+    printf 'deb [trusted=yes] file:%s ./\n' "$repo" > "$state/sources.list"
+    local -a apt=(-o Dir::Etc::sourcelist="$state/sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$state/lists"
+        -o Acquire::AllowInsecureRepositories=true -o Acquire::Languages=none -o APT::Sandbox::User=root -o Acquire::Retries=0)
+    apt-get "${apt[@]}" update
+    read -r -a roots < "$repo/install-roots.txt"
+    DEBIAN_FRONTEND=noninteractive apt-get "${apt[@]}" install -y --no-install-recommends "${roots[@]}"
+    rm -rf -- "$state"
 }
 
 guest_install() {
     local payload=$1 stage= new_venv= replaced_app=
     mkdir -p "$base"
-    phase 'Installing all dependencies' running
-    apt-get -o Acquire::Retries=3 update
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-        curl ca-certificates gnupg aspnetcore-runtime-10.0 python3 python3-venv
+    # An update finds these already installed and skips the step.
+    if dpkg -s aspnetcore-runtime-8.0 python3 python3-venv >/dev/null 2>&1 && [[ -x $app/mongo/usr/bin/mongod ]]; then
+        phase 'System packages already installed' running
+    else
+        phase 'Installing system packages' running
+        install_guest_packages
+    fi
     stage=$(mktemp -d "$base/.setup.XXXXXXXX")
     cleanup_guest_install() {
         local code=$?
@@ -97,24 +143,11 @@ guest_install() {
     if [[ -x $app/mongo/usr/bin/mongod ]]; then
         cp -a "$app/mongo" "$stage/mongo"
     else
-        curl --retry 3 --retry-all-errors -fsSL https://pgp.mongodb.com/server-7.0.asc \
-            | gpg --batch --dearmor > "$stage/mongodb-7.gpg"
-        install -m 0644 "$stage/mongodb-7.gpg" /usr/share/keyrings/infinite-loop-mongodb-7.gpg
-        printf '%s\n' 'deb [arch=arm64 signed-by=/usr/share/keyrings/infinite-loop-mongodb-7.gpg] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse' \
-            > /etc/apt/sources.list.d/infinite-loop-mongodb-7.list
-        apt-get -o Acquire::Retries=3 update
-
-        local version deb dependencies
-        version=$(apt-cache policy mongodb-org-server | awk '/Candidate:/ { print $2 }')
-        [[ $version == 7.0.* ]] || die 'MongoDB 7 package unavailable.'
-        (cd "$stage" && apt-get download "mongodb-org-server=$version")
-        local -a packages=("$stage"/mongodb-org-server_*_arm64.deb)
-        deb=${packages[0]}
-        [[ -f $deb ]] || die 'MongoDB ARM64 package missing.'
-        dependencies=$(dpkg-deb -f "$deb" Depends)
-        if [[ -n $dependencies ]]; then
-            DEBIAN_FRONTEND=noninteractive apt-get satisfy -y "$dependencies"
-        fi
+        local -a packages=(/mnt/guest-debs/mongodb-org-server_*_arm64.deb)
+        local deb=${packages[0]} expected
+        [[ -f $deb ]] || die 'MongoDB package is missing from the release.'
+        expected=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["mongodb"]["sha256"])' /mnt/guest-debs/MANIFEST.json)
+        [[ $(sha256sum "$deb" | cut -d' ' -f1) == "$expected" ]] || die 'MongoDB package does not match the release manifest.'
         dpkg-deb -x "$deb" "$stage/mongo"
     fi
     mkdir "$stage/server"
@@ -122,12 +155,27 @@ guest_install() {
     [[ -s $stage/server/AscNet.dll && -f $stage/server/relay.py && -d $stage/server/Configs && -d $stage/server/table ]] \
         || die 'Server build is incomplete.'
     mv "$stage/mongo" "$stage/server/mongo"
-    mkdir -p "$base/venvs"
-    new_venv=$(mktemp -d "$base/venvs/runtime.XXXXXXXX")
-    if ! (install_python_runtime "$new_venv" && verify_runtime "$stage/server" "$new_venv"); then
-        die 'Could not build the Python runtime.'
+    # The Python runtime depends only on the dependency lock (it holds the hash of every bundled wheel): an update that
+    # did not change it keeps the existing runtime instead of reinstalling it.
+    local lock_hash old_venv=
+    lock_hash=$(sha256sum < /mnt/mod-builder/requirements.lock | cut -d' ' -f1)
+    old_venv=$(readlink -f -- "$app/.venv" 2>/dev/null || true)
+    # Only a runtime kept under venvs/ is reusable (one inside the old app folder goes away with it), and verify_runtime
+    # may call die (exit), so it runs in a subshell.
+    if [[ $old_venv == "$base"/venvs/* && -x $old_venv/bin/python && $(cat "$old_venv/.runtime-lock" 2>/dev/null) == "$lock_hash" ]] \
+        && (verify_runtime "$stage/server" "$old_venv") >/dev/null 2>&1; then
+        phase 'Reusing Python runtime' running
+        ln -s "$old_venv" "$stage/server/.venv"
+    else
+        phase 'Installing Python packages' running
+        mkdir -p "$base/venvs"
+        new_venv=$(mktemp -d "$base/venvs/runtime.XXXXXXXX")
+        if ! (install_python_runtime "$new_venv" && verify_runtime "$stage/server" "$new_venv"); then
+            die 'Could not install the bundled Python packages.'
+        fi
+        printf '%s\n' "$lock_hash" > "$new_venv/.runtime-lock"
+        ln -s "$new_venv" "$stage/server/.venv"
     fi
-    ln -s "$new_venv" "$stage/server/.venv"
     phase 'Dependencies installed'
     phase 'Runtime verified'
     if [[ -e $app || -L $app ]]; then
@@ -161,6 +209,7 @@ guest_start() {
     [[ -d $logs ]] || logs=$base
     [[ -f $app/AscNet.dll ]] || die 'Run install first.'
     verify_runtime "$app"
+    # The one database folder: install and update never create, move or delete it, so a reinstall keeps the data.
     mkdir -p "$base/db"
     exec 9>"$base/run.lock"
     flock -n 9 || die 'Already running.'
@@ -232,13 +281,16 @@ guest_start() {
     done
     listening 8080 && listening 2335 || die 'AscNet did not start. See start-cradle.log.'
     phase 'AscNet online'
+    local tick=0
     while [[ ! -e $control/stop ]]; do
         for service in "MongoDB:$db_pid:27017" "Relay:$relay_pid:18084" "AscNet:$game_pid:8080"; do
             IFS=: read -r name pid port <<< "$service"
             process_alive "$pid" || service_exited "$name" "$pid"
-            listening "$port" || die "$name port $port stopped listening."
+            # Each port check is a connection the server logs, so check them every 10 seconds, not every half second.
+            (( tick % 20 )) || listening "$port" || die "$name port $port stopped listening."
         done
-        listening 2335 || die 'AscNet port 2335 stopped listening.'
+        (( tick % 20 )) || listening 2335 || die 'AscNet port 2335 stopped listening.'
+        tick=$((tick + 1))
         sleep .5
     done
 }
@@ -249,6 +301,7 @@ if [[ ${1:-} == --guest ]]; then
     app="$base/server"
     case "$1" in
         install) shift; guest_install "$@" ;;
+        packages) install_guest_packages ;;
         start) guest_start ;;
         *) die 'Unknown container command.' ;;
     esac
@@ -264,14 +317,32 @@ if [[ ${INFINITE_LOOP_LOGGED:-0} != 1 ]]; then
         install|start|client-log|mod-probe|mod-install|mod-remove|mod-apply)
             log_name=$1
             [[ $log_name != start ]] || log_name=start-cradle
-            mkdir -p /sdcard/Download/InfiniteLoop
-            log=/sdcard/Download/InfiniteLoop/$log_name.log
-            tmp=$log.tmp
+            share=/sdcard/Download/InfiniteLoop
+            mkdir -p "$share" 2>/dev/null || true
+            # The log is written under Termux's own home, where writes cannot fail. Shared storage (a FUSE mount) can
+            # return I/O errors mid-run; copying to it is best effort and must never stop the command or its pipe.
+            mkdir -p "$HOME/.cache/infinite-loop-logs"
+            work_log=$HOME/.cache/infinite-loop-logs/$log_name.log
+            : > "$work_log"
+            publish() { cp -f -- "$work_log" "$share/$1" 2>/dev/null || true; }
+            rm -f -- "$share/$log_name.log.tmp" 2>/dev/null || true
+            ( while sleep 3; do publish "$log_name.log.tmp"; done ) >/dev/null 2>&1 </dev/null &
+            syncer=$!
+            # The inner run reports its own failure. Without this, the ERR trap would report the pipeline's last command
+            # (tee) as the one that failed, whichever side of the pipe really did.
+            trap - ERR
             set +e
-            INFINITE_LOOP_LOGGED=1 bash "$0" "$@" 2>&1 | tee "$tmp"
+            INFINITE_LOOP_LOGGED=1 bash "$0" "$@" 2>&1 | tee "$work_log"
             code=${PIPESTATUS[0]}
             set -e
-            if (( code == 0 )) && [[ $log_name != start-cradle ]]; then rm -f "$tmp" "$log"; else mv -f "$tmp" "$log"; fi
+            kill "$syncer" 2>/dev/null || true
+            wait "$syncer" 2>/dev/null || true
+            rm -f -- "$share/$log_name.log.tmp" 2>/dev/null || true
+            if (( code == 0 )) && [[ $log_name != start-cradle ]]; then
+                rm -f -- "$work_log" "$share/$log_name.log" 2>/dev/null || true
+            else
+                publish "$log_name.log"
+            fi
             exit "$code"
             ;;
     esac
@@ -279,9 +350,6 @@ fi
 
 apply_mods() {
     local package=$1 gm=$2 lua=$3 bundle detect_output
-    for port in 27017 8080 2335 18084; do
-        listening "$port" || die 'Start Infinite Loop Server and VPN before applying MODs.'
-    done
     mkdir -p /sdcard/Download/InfiniteLoop/mod-staging/{source,bundles}
     phase 'Detecting client Lua bundle' running
     if ! detect_output=$(python3 "$termux_dir/runtime/modctl.py" --rish "$termux_dir/rish/rish" \
@@ -295,6 +363,9 @@ apply_mods() {
             remove --package "$package" --bundle "$bundle"
         return
     fi
+    for port in 27017 8080 2335 18084; do
+        listening "$port" || die 'Start Infinite Loop Server and VPN before applying MODs.'
+    done
     phase 'Staging original Lua bundle' running
     python3 "$termux_dir/runtime/modctl.py" --rish "$termux_dir/rish/rish" \
         stage --package "$package" --bundle "$bundle"
@@ -327,6 +398,7 @@ case ${1:-} in
             && -f $script_dir/pgr_gm_bundle.py \
             && -f $script_dir/pgr_bundles.py && -d $script_dir/Mods \
             && -f $script_dir/runtime/wheels/unitypy-1.25.2-cp312-cp312-linux_aarch64.whl \
+            && -s $script_dir/runtime/debs/Packages && -s $script_dir/runtime/debs/install-roots.txt \
             && -f $script_dir/runtime/requirements.lock ]] \
             || die 'Android runtime files are missing.'
         mkdir -p "$control" "$termux_dir/runtime" "$termux_dir/rish" "$termux_dir/builder/wheels" \
@@ -341,8 +413,10 @@ case ${1:-} in
         install -m 0600 "$script_dir/runtime/rish/LICENSE" "$termux_dir/rish/LICENSE"
         install -m 0700 "$script_dir/pgr_gm_bundle.py" "$termux_dir/builder/pgr_gm_bundle.py"
         install -m 0600 "$script_dir/pgr_bundles.py" "$termux_dir/builder/pgr_bundles.py"
-        install -m 0600 "$script_dir/runtime/wheels/unitypy-1.25.2-cp312-cp312-linux_aarch64.whl" \
-            "$termux_dir/builder/wheels/unitypy-1.25.2-cp312-cp312-linux_aarch64.whl"
+        # The whole wheelhouse, replaced rather than merged so no stale wheel from an older release is left behind.
+        rm -rf -- "$termux_dir/builder/wheels"
+        mkdir -p "$termux_dir/builder/wheels"
+        install -m 0600 "$script_dir"/runtime/wheels/*.whl "$termux_dir/builder/wheels/"
         install -m 0600 "$script_dir/runtime/wheels/UnityPy-LICENSE" "$termux_dir/builder/wheels/UnityPy-LICENSE"
         install -m 0600 "$script_dir/runtime/requirements.lock" "$termux_dir/builder/requirements.lock"
         mkdir -p "$termux_dir/Mods"
@@ -353,12 +427,20 @@ case ${1:-} in
                 cp -R "$script_dir/Mods/$managed_mod/." "$termux_dir/Mods/$managed_mod/"
             fi
         done
-        command -v proot-distro >/dev/null || pkg install -y proot-distro
+        phase 'Preparing Termux' running
+        # The MOD tools run on Termux's own Python.
+        for tool in proot-distro:proot-distro python3:python; do
+            command -v "${tool%%:*}" >/dev/null && continue
+            mirror=$(termux_mirror)
+            [[ -z $mirror ]] || need_network 'Termux packages' "$mirror"
+            pkg install -y "${tool##*:}"
+        done
         ensure_distro
         payload=$(realpath -- "$2")
         proot-distro login "$distro" \
             --bind "$payload:/tmp/server-arm64.tar.gz" \
             --bind "$termux_dir/builder:/mnt/mod-builder" \
+            --bind "$script_dir/runtime/debs:/mnt/guest-debs" \
             -- /bin/bash -s -- --guest install /tmp/server-arm64.tar.gz < "$0"
         ;;
     start)
@@ -410,5 +492,18 @@ case ${1:-} in
             || die 'Usage: bash setup.sh mod-apply <package> <gm:0|1> <lua:0|1>'
         apply_mods "$2" "$3" "$4"
         ;;
-    *) die 'Usage: bash setup.sh {install <server-arm64.tar.gz>|start|stop|status|mod-probe <package>|mod-install|mod-remove <package> [bundle-name]|mod-apply <package> <gm:0|1> <lua:0|1>}' ;;
+    shizuku-status)
+        # "running": rish reaches Shizuku. "stopped": Shizuku says its server is not running.
+        # "unknown": anything else, such as Termux not being allowed in Shizuku. Always exits 0.
+        if [[ ! -x $termux_dir/rish/rish ]]; then
+            echo stopped
+        elif output=$(RISH_APPLICATION_ID=com.termux timeout 20 "$termux_dir/rish/rish" -c true 2>&1); then
+            echo running
+        elif [[ $output == *"Server is not running"* ]]; then
+            echo stopped
+        else
+            echo unknown
+        fi
+        ;;
+    *) die 'Usage: bash setup.sh {install <server-arm64.tar.gz>|start|stop|status|mod-probe <package>|mod-install|mod-remove <package> [bundle-name]|mod-apply <package> <gm:0|1> <lua:0|1>|shizuku-status}' ;;
 esac

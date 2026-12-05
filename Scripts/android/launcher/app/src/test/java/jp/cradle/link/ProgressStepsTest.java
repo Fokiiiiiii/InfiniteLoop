@@ -1,0 +1,60 @@
+package jp.cradle.link;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertNull;
+
+import org.junit.Test;
+
+public class ProgressStepsTest {
+    @Test
+    public void everyStepTheScriptsPrintHasATranslation() {
+        assertEquals(R.string.progress_prepare, ProgressSteps.stringFor("Preparing Termux"));
+        assertEquals(R.string.progress_network, ProgressSteps.stringFor("Checking network"));
+        assertEquals(R.string.progress_ubuntu, ProgressSteps.stringFor("Installing Ubuntu"));
+        assertEquals(R.string.progress_pkgs_install, ProgressSteps.stringFor("Installing system packages"));
+        assertEquals(R.string.progress_pkgs_present, ProgressSteps.stringFor("System packages already installed"));
+        assertEquals(R.string.progress_python_install, ProgressSteps.stringFor("Installing Python packages"));
+        assertEquals(R.string.progress_python_reuse, ProgressSteps.stringFor("Reusing Python runtime"));
+        assertEquals(R.string.progress_complete, ProgressSteps.stringFor("Setup complete"));
+        assertEquals(R.string.progress_working, ProgressSteps.stringFor(null));
+    }
+
+    @Test
+    public void unknownStepsAreShownAsTheyAre() {
+        assertEquals(0, ProgressSteps.stringFor("Something new"));
+    }
+
+    @Test
+    public void downloadStepsCarryTheirAmount() {
+        assertEquals("42%", ProgressSteps.downloadAmount("Downloading 42%"));
+        assertEquals("12 MB", ProgressSteps.downloadAmount("Downloading 12 MB"));
+        assertNull(ProgressSteps.downloadAmount("Verifying"));
+    }
+
+    @Test
+    public void fractionRisesThroughTheUpdate() {
+        assertEquals(0.10f, ProgressSteps.fraction("Downloading 0%", -1), 0.001f);
+        assertEquals(0.35f, ProgressSteps.fraction("Downloading 50%", -1), 0.001f);
+        assertEquals(0.60f, ProgressSteps.fraction("Downloading 100%", -1), 0.001f);
+        assertEquals(-1f, ProgressSteps.fraction("Downloading 12 MB", -1), 0.001f);
+        assertEquals(-1f, ProgressSteps.fraction("", -1), 0.001f);
+        assertTrue(ProgressSteps.fraction("Checking release", -1) < ProgressSteps.fraction("Verifying", -1));
+        assertTrue(ProgressSteps.fraction("Unpacking", -1) < ProgressSteps.fraction("Installing", 0));
+        assertTrue(ProgressSteps.fraction("Installing", 0) < ProgressSteps.fraction("Installing", 4));
+        assertTrue(ProgressSteps.fraction("Installing", 4) < 1f);
+    }
+
+    @Test
+    public void stepsMapToFourStages() {
+        assertEquals(0, ProgressSteps.stage("Checking release"));
+        assertEquals(1, ProgressSteps.stage("Downloading 5%"));
+        assertEquals(1, ProgressSteps.stage("Downloading 7 MB"));
+        assertEquals(2, ProgressSteps.stage("Unpacking"));
+        assertEquals(3, ProgressSteps.stage("Installing"));
+        assertEquals(-1, ProgressSteps.stage(""));
+        assertEquals(0.25f, ProgressSteps.inStage("Downloading 25%", -1), 0.001f);
+        assertEquals(-1f, ProgressSteps.inStage("Downloading 7 MB", -1), 0.001f);
+        assertEquals(0.5f, ProgressSteps.inStage("Installing", 2), 0.001f);
+    }
+}
