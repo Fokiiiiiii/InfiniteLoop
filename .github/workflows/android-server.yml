@@ -58,12 +58,7 @@ jobs:
           FORCE: ${{ inputs.force && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          overlay=
-          if [[ "$GITHUB_REPOSITORY" == Fokiiiiiii/Cradle ]]; then
-            overlay=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/sentry-overlay | cut -f1)
-          fi
           args=(plan --repository "$GITHUB_REPOSITORY")
-          [[ -z "$overlay" ]] || args+=(--overlay "$overlay")
           [[ "$FORCE" != true ]] || args+=(--force)
           python3 Android/server_source.py "${args[@]}"
 
@@ -95,22 +90,9 @@ jobs:
         run: |
           python3 -m unittest discover -s Android/tests -p test_rolling_server.py
           python3 -m unittest discover -s Android/tests -p test_server_parts.py
-      # Error reporting for this repository only. The SDK lives on the sentry-overlay branch, never on this one.
-      - name: Apply the Sentry overlay
-        if: github.repository == 'Fokiiiiiii/Cradle'
-        env:
-          SENTRY_DSN_SERVER: ${{ secrets.SENTRY_DSN_SERVER }}
-        run: |
-          set -euo pipefail
-          [[ -n "${SENTRY_DSN_SERVER//[[:space:]]/}" ]] || { echo 'Sentry server DSN is missing.' >&2; exit 1; }
-          git fetch --depth 1 origin sentry-overlay
-          git rev-parse FETCH_HEAD > "$RUNNER_TEMP/overlay"
-          git show FETCH_HEAD:apply.sh | bash
-      # Before packaging, from the tree as committed (the overlay applied above changes the work tree, not the commit).
       - name: Record the server sources
         run: |
-          overlay=$(cat "$RUNNER_TEMP/overlay" 2>/dev/null || true)
-          python3 Android/server_source.py fingerprint ${overlay:+--overlay "$overlay"} > "$RUNNER_TEMP/source"
+          python3 Android/server_source.py fingerprint > "$RUNNER_TEMP/source"
       - name: Package Android server
         run: |
           out="$PWD/dist/$GITHUB_SHA"

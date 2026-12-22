@@ -46,8 +46,8 @@ class ServerSourceTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "change", "--allow-empty")
 
-    def current(self, overlay=""):
-        return source.fingerprint(source.tree_lines(self.root), overlay)
+    def current(self):
+        return source.fingerprint(source.tree_lines(self.root))
 
     def test_only_changes_that_go_into_the_server_change_the_fingerprint(self):
         first = self.current()
@@ -64,12 +64,6 @@ class ServerSourceTests(unittest.TestCase):
             changed = self.current()
             self.assertNotEqual(first, changed, path)
             first = changed
-
-    def test_the_overlay_commit_counts_and_must_be_a_commit(self):
-        self.assertNotEqual(self.current(), self.current("a" * 40))
-        self.assertNotEqual(self.current("a" * 40), self.current("b" * 40))
-        with self.assertRaises(ValueError):
-            self.current("main")
 
     def test_a_tree_without_the_server_project_is_refused(self):
         self.git("rm", "-q", "AscNet/AscNet.csproj")

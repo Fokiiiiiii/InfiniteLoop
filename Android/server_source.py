@@ -7,11 +7,11 @@ for pushes inside those paths that still change nothing that goes into the serve
 another commit with the same server sources).
 
 The source fingerprint is the SHA-256 of the git tree entries (mode, object id, path) of every file the server is built
-and packed from, plus the commit of the Sentry overlay applied at build time. It is stored in android-server.json as
-"source". The build is skipped when the published android-server.json has the same fingerprint.
+and packed from. It is stored in android-server.json as "source". The build is skipped when the published
+android-server.json has the same fingerprint.
 
-    python3 server_source.py fingerprint [--overlay SHA]
-    python3 server_source.py plan --repository OWNER/NAME [--overlay SHA] [--force]
+    python3 server_source.py fingerprint
+    python3 server_source.py plan --repository OWNER/NAME [--force]
 """
 
 import argparse
@@ -56,13 +56,10 @@ def tree_lines(root=ROOT, revision="HEAD"):
     return lines
 
 
-def fingerprint(lines, overlay=""):
-    if overlay and not re.fullmatch(r"[0-9a-f]{40}", overlay):
-        raise ValueError("Invalid overlay commit")
+def fingerprint(lines):
     digest = hashlib.sha256()
     for line in sorted(lines):
         digest.update(line.encode() + b"\n")
-    digest.update(b"overlay " + overlay.encode() + b"\n")
     return digest.hexdigest()
 
 
@@ -99,13 +96,11 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("fingerprint")
-    one.add_argument("--overlay", default="")
     two = commands.add_parser("plan")
     two.add_argument("--repository", required=True)
-    two.add_argument("--overlay", default="")
     two.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
-    source = fingerprint(tree_lines(), args.overlay)
+    source = fingerprint(tree_lines())
     if args.command == "fingerprint":
         print(source)
         return

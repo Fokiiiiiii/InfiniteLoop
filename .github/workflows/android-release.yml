@@ -331,20 +331,6 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
 
-      # Error reporting for this repository only. The SDK lives on the sentry-overlay branch, never on this one.
-      - name: Apply the Sentry overlay
-        if: github.repository == 'Fokiiiiiii/Cradle'
-        shell: bash
-        env:
-          SENTRY_DSN_ANDROID: ${{ secrets.SENTRY_DSN_ANDROID }}
-          SENTRY_DSN_SERVER: ${{ secrets.SENTRY_DSN_SERVER }}
-          SENTRY_DSN_REDTIDE: ${{ secrets.SENTRY_DSN_REDTIDE }}
-        run: |
-          set -euo pipefail
-          [[ -n "${SENTRY_DSN_ANDROID//[[:space:]]/}" && -n "${SENTRY_DSN_SERVER//[[:space:]]/}" && -n "${SENTRY_DSN_REDTIDE//[[:space:]]/}" ]] || { echo 'Sentry DSNs are missing.' >&2; exit 1; }
-          git fetch --depth 1 origin sentry-overlay
-          git show FETCH_HEAD:apply.sh | bash
-
       - name: Build, sign and package
         shell: pwsh
         env:

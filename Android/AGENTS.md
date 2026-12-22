@@ -98,8 +98,6 @@ gradle -p Android/launcher :app:testDebugUnitTest :app:assembleDebug --no-daemon
 # Python runtime/distribution regression tests
 python -m pip install PyYAML==6.0.2 lz4==4.4.5
 python -m unittest discover -s Android/tests
-# or the same modules side by side, as Android CI runs them
-python Android/tests/run_parallel.py --jobs 4
 
 # Rust mod detector
 cargo test --locked --manifest-path Android/moddetect/Cargo.toml
@@ -141,7 +139,7 @@ A feature is not complete merely because it works on the developer's phone. Reco
 - Do not bump versions, publish releases, or modify signing configuration for an ordinary fix. Release only when requested. Read `launcher/app/build.gradle.kts`, `launcher/gradle.properties`, `pack.ps1`, and `.github/workflows/android-release.yml` at release time (paths from the repository root for the workflow).
 - Maintain `applicationId` (`jp.cradle.link`) and signing-key continuity. Increase `versionName` and `versionCode` together for an authorized Android release; never commit a keystore or signing secrets.
 - The workflow publishes `android-v<versionName>` and verifies the following six assets: `Infinite-Loop.apk`, `SHA256SUMS`, `Infinite-Loop-Android.zip`, `Infinite-Loop-Server.zip`, `Infinite-Loop-Runtime.zip`, and `Infinite-Loop-Runtime.id`. Preserve exact names and updater compatibility; verify SHA-256 and release metadata.
-- The current Android release workflow uses `main` and marks the release latest only in `Fokiiiiiii/Cradle`; everywhere else it publishes with `--latest=false` to keep desktop `releases/latest` behavior intact. Do not change that shared release contract without explicit maintainer direction. CI sets the publishing repository for the updater; do not hardcode a fork into shared code.
+- The current Android release workflow uses `main` and publishes with `--latest=false` to keep desktop `releases/latest` behavior intact. Do not change that shared release contract without explicit maintainer direction. CI sets the publishing repository for the updater; do not hardcode a fork into shared code.
 - Do not commit generated APKs, build outputs, runtime archives/dependency caches, signing material, private logs, game binaries, or player data. Update `README.md` when behavior, installation, troubleshooting, or packaging instructions change.
 - Re-read shared files before editing. Do not revert other contributors' changes. Serialize builds that share outputs and avoid unrelated formatting. Do not commit or push without an explicit request.
 
