@@ -621,7 +621,7 @@ done
 for index in "${!unpack_pids[@]}"; do
     wait "${unpack_pids[$index]}" || die 'Release archive is incomplete.'
 done
-space_note 'free space after unpacking' 
+space_note 'free space after unpacking'
 for unpack_dir in "${unpack_dirs[@]}"; do
     merge_into "$unpack_dir" "$work/package"
     rm -rf -- "$unpack_dir"
