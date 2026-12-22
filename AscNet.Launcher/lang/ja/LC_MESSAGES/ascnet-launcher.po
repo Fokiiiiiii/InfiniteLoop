@@ -394,6 +394,21 @@ msgstr "ゲームが終了したため、ローカルサーバーを停止中"
 msgid "Local server stopped"
 msgstr "ローカルサーバーを停止しました"
 
+msgid "Data management"
+msgstr "データ管理"
+
+msgid "Opened Data management in your browser"
+msgstr "ブラウザーでデータ管理を開きました"
+
+msgid "Data management is available while the local server runs. Press Play first."
+msgstr "データ管理はローカルサーバーの動作中に使えます。先に「ゲーム開始」を押してください。"
+
+msgid "Data management isn't ready yet. Try again in a moment."
+msgstr "データ管理の準備がまだできていません。少し待ってからもう一度お試しください。"
+
+msgid "Couldn't open your browser for Data management"
+msgstr "データ管理を開くためのブラウザーを起動できませんでした"
+
 msgid "Couldn't stop the local server safely"
 msgstr "ローカルサーバーを安全に停止できませんでした"
 

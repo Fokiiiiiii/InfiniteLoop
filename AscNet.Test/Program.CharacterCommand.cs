@@ -131,20 +131,25 @@ internal static partial class Program
         Rejected("Usage", "set", "all", "level", "5");
         Rejected("Usage", "set", First.ToString(), "skill", "5");
 
-        // ---- skill: bounded by the upgrade terminal and the client battle cap ----
+        // ---- skill: past normal play's upgrade terminal (18) up to the skill's ceiling (35, or its last effect row) ----
         CharacterData subject = Owned(First);
-        CharacterSkill skill = subject.SkillList.First(row => AscNet.Common.Database.Character.SkillEffectMaxLevel((int)row.Id) >= 18
+        CharacterSkill skill = subject.SkillList.First(row => AscNet.Common.Database.Character.SkillEffectMaxLevel((int)row.Id) >= 35
             && AscNet.Common.Database.Character.SkillUpgradeTerminalLevel((int)row.Id) >= 10);
         int terminal = AscNet.Common.Database.Character.SkillUpgradeTerminalLevel((int)skill.Id);
-        foreach (int level in new[] { 3, terminal })
+        int ceiling = AscNet.Common.Database.Character.SkillLevelCeiling((int)skill.Id);
+        AssertEqual(35, ceiling, "a 35-row skill's ceiling is 35");
+        AssertEqual(true, terminal < ceiling, "normal play's upgrade terminal is below the ceiling");
+        AssertEqual(0, AscNet.Common.Database.Character.SkillBonusLevels(roster.Equips, subject, (int)skill.Id), "no bonus on the skill yet");
+        foreach (int level in new[] { 3, terminal, terminal + 1, ceiling })
         {
             AssertEqual("", Run("set", First.ToString(), "skill", skill.Id.ToString(), level.ToString()), $"set skill {level}");
             AssertEqual(level, subject.SkillList.Single(row => row.Id == skill.Id).Level, $"skill {skill.Id} level {level}");
             ReadPushNames(1);
         }
-        Rejected("level must be", "set", First.ToString(), "skill", skill.Id.ToString(), (terminal + 1).ToString());
-        Rejected("level must be", "set", First.ToString(), "skill", skill.Id.ToString(), "34");
+        Rejected("level must be", "set", First.ToString(), "skill", skill.Id.ToString(), (ceiling + 1).ToString());
         Rejected("level must be", "set", First.ToString(), "skill", skill.Id.ToString(), "0");
+        AssertEqual("", Run("set", First.ToString(), "skill", skill.Id.ToString(), "3"), "set skill back to 3");
+        ReadPushNames(1);
         Rejected("no unlocked skill", "set", First.ToString(), "skill", "1", "1");
 
         // ---- max: stored base 34 + six awareness resonances on one skill must stay within the client cap ----
@@ -169,14 +174,14 @@ internal static partial class Program
         int bonus = roster.Equips.Where(row => row.CharacterId == First).Sum(row => row.ResonanceInfo.Count(r => r.Type == EquipResonanceType.CharacterSkill && r.TemplateId == resonantSkill));
         AssertEqual(6, bonus, "six resonances on the skill");
         int resonantBase = subject.SkillList.Single(row => row.Id == resonantSkill).Level;
-        AssertEqual(Math.Min(AscNet.Common.Database.Character.SkillUpgradeTerminalLevel(resonantSkill), effectMax - bonus), resonantBase, "max picks the highest base within the cap");
+        AssertEqual(Math.Min(35, effectMax) - bonus, resonantBase, "max picks the highest base within the ceiling (35 - 6)");
         foreach (CharacterSkill each in subject.SkillList)
         {
             int eachBonus = roster.Equips.Where(row => row.CharacterId == First)
                 .Sum(row => row.ResonanceInfo.Count(r => r.Type == EquipResonanceType.CharacterSkill && r.TemplateId == each.Id));
-            AssertEqual(true, each.Level + eachBonus <= Math.Max(AscNet.Common.Database.Character.SkillEffectMaxLevel((int)each.Id), 1),
-                $"skill {each.Id}: base {each.Level} + {eachBonus} stays within the client battle cap");
-            AssertEqual(AscNet.Common.Database.Character.SkillUpgradeTerminalLevel((int)each.Id) is var t && each.Level <= t, true, $"skill {each.Id} <= terminal");
+            int eachCeiling = AscNet.Common.Database.Character.SkillLevelCeiling((int)each.Id);
+            AssertEqual(true, eachCeiling <= 0 || each.Level + eachBonus <= Math.Max(eachCeiling, 1),
+                $"skill {each.Id}: base {each.Level} + {eachBonus} stays within its ceiling {eachCeiling}");
         }
 
         // Table maxima for the first character; the second keeps its own distinct values.

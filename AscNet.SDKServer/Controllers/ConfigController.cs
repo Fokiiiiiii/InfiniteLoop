@@ -191,9 +191,145 @@ namespace AscNet.SDKServer.Controllers
             app.MapGet("/prod/client/notice/pic/{fileName}", HandleNoticePicRequest);
             app.MapGet("/prod/client/notice/html/{fileName}", HandleNoticeHtmlRequest);
 
+            app.MapGet("/prod/client/patch/{cdnKey}/{package}/4.9.0/android/Release/LastBuildVersion.json",
+                (Delegate)HandleJpPreloadLastBuildVersionRequest);
+            app.MapGet("/prod/client/patch/{cdnKey}/{package}/4.9.0/android/Release/Client2Cdn.json",
+                (Delegate)HandleJpPreloadClient2CdnRequest);
+            app.MapGet("/prod/client/patch/{**rest}", (string rest) =>
+                Results.Redirect($"http://prod-jpcdn-ak.pgr-game.com/prod/client/patch/{rest}", permanent: false));
+
 
             // Client log/feedback uploads (EN and TW) are accepted and discarded locally.
             app.Map("/feedback", () => "1");
+        }
+
+        private static readonly HttpClient PatchMetadataClient = new() { Timeout = TimeSpan.FromSeconds(8) };
+        private static readonly string[] JpPreloadExtraSvns = ["1786902", "1790090", "1822914", "1829549"];
+        private static readonly string[] JpPreloadBaseOrder =
+        [
+            "1693696", "1709809", "1723183", "1731814", "1735118", "1736722",
+            "1737856", "1739043", "1746890", "1760706", "1806406", "1824259"
+        ];
+        private static string? cachedJpLastBuildVersion;
+        private static string? cachedJpClient2Cdn;
+
+        private static async Task<IResult> HandleJpPreloadLastBuildVersionRequest(HttpContext ctx)
+        {
+            string cdnKey = GetRouteValue(ctx, "cdnKey");
+            string package = GetRouteValue(ctx, "package");
+            if (ClientRegions.AndroidRegionFromPackage(package) != "jp")
+                return Results.NotFound();
+
+            if (cachedJpLastBuildVersion is not null)
+                return Results.Text(cachedJpLastBuildVersion, "application/json; charset=utf-8");
+
+            JObject? doc = null;
+            try
+            {
+                string upstream = $"http://prod-jpcdn-ak.pgr-game.com/prod/client/patch/{cdnKey}/{package}/4.9.0/android/Release/LastBuildVersion.json";
+                doc = JObject.Parse(await PatchMetadataClient.GetStringAsync(upstream));
+            }
+            catch
+            {
+                doc = new JObject
+                {
+                    ["LeastVersionFile"] = "1824259",
+                    ["LeastLaunchVersion"] = "1824259",
+                    ["PatchedList"] = new JArray("1806406", "1760706", "1746890"),
+                    ["VersionOrder"] = new JArray(JpPreloadBaseOrder),
+                    ["VersionPath"] = new JObject(JpPreloadBaseOrder.Select(v => new JProperty(v, new JObject
+                    {
+                        ["version"] = v == "1709809" ? "4.9.1" : "4.9.0",
+                        ["key"] = cdnKey
+                    })))
+                };
+            }
+
+            JArray order = doc["VersionOrder"] as JArray ?? new JArray();
+            JObject paths = doc["VersionPath"] as JObject ?? new JObject();
+            JObject basePath = paths["1824259"] as JObject ?? new JObject { ["version"] = "4.9.0", ["key"] = cdnKey };
+            if (!order.Any(token => token.Value<string>() == "1829549"))
+            {
+                doc["LeastVersionFile"] = "1829549";
+                foreach (string svn in JpPreloadExtraSvns)
+                {
+                    if (!order.Any(token => token.Value<string>() == svn))
+                        order.Add(svn);
+                    if (paths[svn] is null)
+                        paths[svn] = basePath.DeepClone();
+                }
+            }
+            doc["VersionOrder"] = order;
+            doc["VersionPath"] = paths;
+            string json = doc.ToString(Formatting.Indented);
+            cachedJpLastBuildVersion = json;
+            return Results.Text(json, "application/json; charset=utf-8");
+        }
+
+        private static async Task<IResult> HandleJpPreloadClient2CdnRequest(HttpContext ctx)
+        {
+            string cdnKey = GetRouteValue(ctx, "cdnKey");
+            string package = GetRouteValue(ctx, "package");
+            if (ClientRegions.AndroidRegionFromPackage(package) != "jp")
+                return Results.NotFound();
+
+            if (cachedJpClient2Cdn is not null)
+                return Results.Text(cachedJpClient2Cdn, "application/json; charset=utf-8");
+
+            JObject? doc = null;
+            try
+            {
+                string upstream = $"http://prod-jpcdn-ak.pgr-game.com/prod/client/patch/{cdnKey}/{package}/4.9.0/android/Release/Client2Cdn.json";
+                doc = JObject.Parse(await PatchMetadataClient.GetStringAsync(upstream));
+            }
+            catch
+            {
+                doc = new JObject();
+                foreach (string v in JpPreloadBaseOrder)
+                {
+                    doc[v] = new JObject
+                    {
+                        ["SvnVersion"] = v,
+                        ["GameVersion"] = v == "1709809" ? "4.9.1" : "4.9.0",
+                        ["KuroGameVersion"] = "4.9.0",
+                        ["PatchVersion"] = "4.9.12",
+                        ["GameIdentifier"] = "com.herogame.gplay.punishing.grayraven.jp",
+                        ["KuroGameIdentifier"] = "com.kurogame.punishing.grayraven.jp",
+                        ["BuildChannel"] = "JP",
+                        ["PkgBuildModel"] = "Release",
+                        ["CdnModel"] = "Product"
+                    };
+                }
+            }
+
+            JObject baseEntry = doc["1824259"] as JObject ?? new JObject
+            {
+                ["SvnVersion"] = "1824259",
+                ["GameVersion"] = "4.9.0",
+                ["KuroGameVersion"] = "4.9.0",
+                ["PatchVersion"] = "4.9.12",
+                ["GameIdentifier"] = "com.herogame.gplay.punishing.grayraven.jp",
+                ["KuroGameIdentifier"] = "com.kurogame.punishing.grayraven.jp",
+                ["BuildChannel"] = "JP",
+                ["PkgBuildModel"] = "Release",
+                ["CdnModel"] = "Product"
+            };
+            if (doc["1829549"] is null)
+            {
+                foreach (string svn in JpPreloadExtraSvns)
+                {
+                    if (doc[svn] is null)
+                    {
+                        JObject entry = (JObject)baseEntry.DeepClone();
+                        entry["SvnVersion"] = svn;
+                        entry["PatchVersion"] = "7.0.3";
+                        doc[svn] = entry;
+                    }
+                }
+            }
+            string json = doc.ToString(Formatting.Indented);
+            cachedJpClient2Cdn = json;
+            return Results.Text(json, "application/json; charset=utf-8");
         }
 
         private static IResult ServeConfigRequest(HttpContext ctx) =>

@@ -348,6 +348,8 @@ export component App inherits Window {
                     width: links.preferred-width;
                     height: 28px;
                     links := HorizontalLayout {
+                        if S.data-tool : LinkButton { text: @tr("Data management"); clicked => { S.open-data-tool(); } }
+                        if S.data-tool : Rectangle { width: 1px; Rectangle { y: 5px; width: 1px; height: 18px; background: #3a3e46; } }
                         LinkButton { text: @tr("Game files"); clicked => { S.open-files(); } }
                         Rectangle { width: 1px; Rectangle { y: 5px; width: 1px; height: 18px; background: #3a3e46; } }
                         LinkButton { text: @tr("Settings"); clicked => { S.open-settings(); } }

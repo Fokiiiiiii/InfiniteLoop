@@ -27,6 +27,7 @@ export enum MsgId {
     server-update-failed, setup-done, setup-failed, restored, restore-failed, play-failed, check-failed,
     mods-updated, mods-failed, elevation-cancelled, patch-unavailable, fps-migrated, fps-migration-failed,
     closing-after-stop, services-stopping, services-stopped, services-stop-failed,
+    data-tool-opened, data-tool-not-running, data-tool-not-ready, data-tool-open-failed,
     files-started, files-phase, files-done, files-note, files-paused, files-cancelled, files-failed, next-setup,
     patch-files-updating, patch-files-outdated,
     hint-select-game, hint-setup, hint-update, hint-play, hint-running, hint-stopping,
@@ -94,6 +95,9 @@ export global S {
     callback primary-clicked();
     callback open-settings();
     callback open-files();
+    /// The local server is running: Home links Data management, its database tool, in the default browser.
+    in property <bool> data-tool: false;
+    callback open-data-tool();
     /// macOS: Home also lists CrossOver and the bottle, and the wording names them.
     in property <bool> mac: false;
     in property <CrossOverLabel> crossover;
@@ -262,6 +266,10 @@ export global Tx {
         if (m.id == MsgId.closing-after-stop) { return @tr("Closing after the local server stops"); }
         if (m.id == MsgId.services-stopping) { return @tr("Game closed; stopping the local server"); }
         if (m.id == MsgId.services-stopped) { return @tr("Local server stopped"); }
+        if (m.id == MsgId.data-tool-opened) { return @tr("Opened Data management in your browser"); }
+        if (m.id == MsgId.data-tool-not-running) { return @tr("Data management is available while the local server runs. Press Play first."); }
+        if (m.id == MsgId.data-tool-not-ready) { return @tr("Data management isn't ready yet. Try again in a moment."); }
+        if (m.id == MsgId.data-tool-open-failed) { return @tr("Couldn't open your browser for Data management"); }
         if (m.id == MsgId.services-stop-failed) { return @tr("Couldn't stop the local server safely"); }
         if (m.id == MsgId.files-started) {
             if (m.n == 1) { return @tr("Verifying the game files ({})", Tx.region-long(m.m)); }

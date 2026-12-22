@@ -239,11 +239,11 @@
     },
     {
       "path": "share/player/HonorLevel.tsv",
-      "columns": 2,
+      "columns": 5,
       "rows": 1000,
       "naturalKey": "HonorLevel",
       "filter": "all",
-      "contentSha256": "249c26b63e3049ab09b020b4cdd7147bbf57f9f8f9318996820191bea28b1d36",
+      "contentSha256": "6aeb6e2ca9ef0f42cb0ddd0ad4d2577f63fd9bc14e74079bb988b03f5a4b8c9d",
       "source": [
         "PGR_DATA/cn/bytes/share/player/HonorLevel.json"
       ],
@@ -4771,11 +4771,11 @@
     },
     {
       "columns": 9,
-      "contentSha256": "b7f620de8051982d653679db0f028508fcb801aa8ed890f5a4f1a339b9c3a946",
+      "contentSha256": "62f2323f438fdfdf9591d4208b4d97466b8d5f568684389cc6dc0a736c9b839f",
       "filter": "preserved-alias-keys",
       "naturalKey": "Id",
       "path": "share/task/StoryTask.tsv",
-      "rows": 470,
+      "rows": 477,
       "source": [
         "share/task/Task.json",
         "4.9 installed document index sha1:7be18b2e546dbf95442e098be024a89c22041a52; PGR_DATA/en-4.9/bytes/share/task/StoryTask.tab (json sha256:694193709dcd2fc66b99080a82a2dd52fb3085a81522eb4f4d3296caa2796856; tab sha256:36926d86b8c442247c80a344b3059a4dbac20a3a6618d448bd40cf6ac3a8ddd5)"
@@ -4786,11 +4786,11 @@
     },
     {
       "columns": 22,
-      "contentSha256": "1ab803f0def718547a1dd1376649d5216266a0c28cfdaa69e8a8a4aade9fa469",
+      "contentSha256": "dd3dd69758847b98ecd0bbfcc3b64f4cd9ab495f105aafe89468de2b3620de79",
       "filter": "preserved-alias-keys",
       "naturalKey": "Id",
       "path": "share/task/StoryTaskCondition.tsv",
-      "rows": 470,
+      "rows": 477,
       "source": [
         "share/task/Condition.json",
         "4.9 installed document index sha1:7be18b2e546dbf95442e098be024a89c22041a52; PGR_DATA/en-4.9/bytes/share/task/StoryTaskCondition.tab (json sha256:197af5834b091dc6ac595cf54e5ada0c59c2fc45769a75a51e2a5f5098e029ad; tab sha256:5dc376dc49d372aa72a85a66a298289e365716d5ea1c20666a16c4429ba01015)"
@@ -6078,7 +6078,7 @@
           "authority": "official 4.8 event schedule; derived server availability windows"
         }
       ],
-      "transformation": "4.8 banner IDs/targets from preview and client group rules; window from official 4.8 notice; collab groups 37\u201340 (draws 5612/5613/381/7068) open at the 4.8 maintenance end 1790226000 (AscNet user-approved early-open policy; retail start 1790676000), end unchanged; Tag 5 from client DrawTabs Id=5 (Collab / Kurumi Tokisaki Pool) on 5612/5613 and on collab weapon 381 (group 39, Order 2) and CUB 7068 (group 40, Order 1). The client sorts that tab by Order descending: frame 4002, weapon 2, CUB 1. Priorities stay 22000, 510, and 8100. Season weapon 383 and CUB 7071 stay on tags 1 and 7 with Order 1. Collab Fate 5613 stays fail-closed (published pity only an 80\u2013100 range). 4.9 rows 1526/2520/384/7073: AscNet missing-calendar policy (start = 4.8 official end, no end); Fate 2520 closed.",
+      "transformation": "4.8 banner IDs/targets from preview and client group rules; window from official 4.8 notice; collab groups 37–40 (draws 5612/5613/381/7068) open at the 4.8 maintenance end 1790226000 (AscNet user-approved early-open policy; retail start 1790676000), end unchanged; Tag 5 from client DrawTabs Id=5 (Collab / Kurumi Tokisaki Pool) on 5612/5613 and on collab weapon 381 (group 39, Order 2) and CUB 7068 (group 40, Order 1). The client sorts that tab by Order descending: frame 4002, weapon 2, CUB 1. Priorities stay 22000, 510, and 8100. Season weapon 383 and CUB 7071 stay on tags 1 and 7 with Order 1. Collab Fate 5613 stays fail-closed (published pity only an 80–100 range). 4.9 rows 1526/2520/384/7073: AscNet missing-calendar policy (start = 4.8 official end, no end); Fate 2520 closed.",
       "naturalKey": "Id"
     },
     {
@@ -6091,7 +6091,7 @@
       "source": [
         "AscNet policy. The client ships no DropGroup for these ids. Each box description says one random gift of that quality and publishes no rates."
       ],
-      "transformation": "Equal chance among CharacterTrustItem favor gifts of the row Quality. Not Reward 1003\u20131005. Quality 6 stays out."
+      "transformation": "Equal chance among CharacterTrustItem favor gifts of the row Quality. Not Reward 1003–1005. Quality 6 stays out."
     },
     {
       "path": "share/item/ConstructResearchFortuneBagPolicy.tsv",
@@ -10886,8 +10886,8 @@
         "import_tables_7_0: 4.9->7.0 retail delta via project(baseline_rows); local-only cells/rows kept"
       ],
       "rows": 532,
-      "columns": 195,
-      "contentSha256": "bf07f892fa2866c3ee8f37c1fec338ecd8631b06b87d066cb6da9fe86e3c7b04"
+      "columns": 196,
+      "contentSha256": "34417c430c4c997ee26678a643aa8b57c679bc108e69bdb0f92ee259cfcd79a1"
     },
     {
       "path": "share/text/CodeText.tsv",
@@ -13835,7 +13835,7 @@
           40009,
           40010
         ],
-        "reason": "CN Mail fallback rows omit SendName,Title,Content; EN Mail absent. Referenced legacy RewardIds30004\u201330008 absent from EN Reward source. Current rank rewards independently authored by GuildBossRankReward.RewardId350505\u2013350501; no missing mail text or legacy rewards synthesized."
+        "reason": "CN Mail fallback rows omit SendName,Title,Content; EN Mail absent. Referenced legacy RewardIds30004–30008 absent from EN Reward source. Current rank rewards independently authored by GuildBossRankReward.RewardId350505–350501; no missing mail text or legacy rewards synthesized."
       }
     ],
     "scheduleEvidence": [

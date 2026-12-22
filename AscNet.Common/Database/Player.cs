@@ -822,6 +822,8 @@ namespace AscNet.Common.Database
 
         private void SaveImmediate()
         {
+            if (DryRun.Active)
+                return;
             ReplaceOneResult result = collection.ReplaceOne(Builders<Player>.Filter.Eq(x => x.Id, Id), this);
             // Only clear dirty/retry flags once the write is acknowledged and matched the document.
             if (result.IsAcknowledged && result.MatchedCount > 0)
@@ -834,6 +836,8 @@ namespace AscNet.Common.Database
 
         public void SaveChecked()
         {
+            if (DryRun.Active)
+                return;
             ReplaceOneResult result = collection.ReplaceOne(
                 Builders<Player>.Filter.Eq(x => x.Id, Id),
                 this);

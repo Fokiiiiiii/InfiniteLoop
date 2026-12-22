@@ -317,7 +317,7 @@ Everyone accepts 40681 Best-Seller, 40682 Vinyl Record, 40683 Ration Chocolate, 
 | 40644 | Black Forest Cake | Kurumi Tokisaki |
 | 40645 | A Testament to Triumph | Adelyde |
 | 40646 | Pearl Hairpin | Leia |
-| 40647 | "Fruit" | Chaos |
+| 40647 | 「果実」 | Chaos |
 
 ## Construct shards
 

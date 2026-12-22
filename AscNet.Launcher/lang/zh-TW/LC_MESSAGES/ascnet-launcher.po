@@ -394,6 +394,21 @@ msgstr "遊戲已關閉，正在停止本機伺服器"
 msgid "Local server stopped"
 msgstr "本機伺服器已停止"
 
+msgid "Data management"
+msgstr "資料管理"
+
+msgid "Opened Data management in your browser"
+msgstr "已在瀏覽器中開啟資料管理"
+
+msgid "Data management is available while the local server runs. Press Play first."
+msgstr "資料管理僅在本機伺服器執行時可用。請先點擊「開始遊戲」。"
+
+msgid "Data management isn't ready yet. Try again in a moment."
+msgstr "資料管理尚未就緒，請稍後再試。"
+
+msgid "Couldn't open your browser for Data management"
+msgstr "無法開啟瀏覽器以使用資料管理"
+
 msgid "Couldn't stop the local server safely"
 msgstr "無法安全停止本機伺服器"
 

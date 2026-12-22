@@ -10,6 +10,7 @@
 
 use anyhow::{Context, Result};
 use ascnet_launcher::{
+    dbtool,
     download::{self, Region},
     fps, graphics_ini,
     install::{self, PatchState},
@@ -285,6 +286,13 @@ pub enum Text {
     ServicesStopping,
     ServicesStopped,
     ServicesStopFailed,
+    /// Data management (the local server's database tool) was handed to the default browser.
+    DataToolOpened,
+    /// Data management needs the local server, which runs only while the game does.
+    DataToolNotRunning,
+    /// The local server has not published the tool's access yet, or it is a server this launcher did not start.
+    DataToolNotReady,
+    DataToolOpenFailed,
     FilesStarted(Kind, Region),
     FilesPhase(download::Phase),
     FilesDone { repaired: usize, downloaded: String, removed: usize, patch_files: usize },
@@ -545,6 +553,8 @@ pub struct Home {
     pub progress: Option<f32>,
     /// The in-game patch files are being checked or updated; Home shows a Cancel link.
     pub patch_sync: bool,
+    /// The local server is running, so Home offers Data management (its database tool).
+    pub data_tool: bool,
     /// `Some` on macOS, where Home also lists CrossOver and the bottle.
     pub mac: Option<MacHome>,
     /// macOS: installs in existing prefixes the player can use (empty elsewhere).
@@ -1016,6 +1026,30 @@ impl Controller {
         }
         self.screen = Screen::Settings;
         self.refresh_mods();
+    }
+
+    /// Opens the local server's database tool in the default browser. The address carries the tool's access
+    /// token, so only the outcome is logged.
+    pub fn open_data_tool(&mut self) {
+        let access = match &self.service {
+            ServiceState::Running { runtime, .. } => runtime.data_tool(),
+            _ => Err(dbtool::Unavailable::NotRunning),
+        };
+        match access {
+            Ok(access) => {
+                if dbtool::open_in_browser(&access.url()) {
+                    self.log(Text::DataToolOpened);
+                } else {
+                    let _ = local::launcher_log("Couldn't open the database tool in the default browser");
+                    self.log(Text::DataToolOpenFailed);
+                }
+            }
+            Err(dbtool::Unavailable::NotRunning) => self.log(Text::DataToolNotRunning),
+            Err(dbtool::Unavailable::NotReady) => {
+                let _ = local::launcher_log("Database tool: no current access file for the running server");
+                self.log(Text::DataToolNotReady);
+            }
+        }
     }
 
     pub fn open_files(&mut self) {
@@ -1889,6 +1923,7 @@ impl Controller {
             busy,
             progress,
             patch_sync: sync.is_some(),
+            data_tool: self.service.is_running(),
             mac: mac_home,
             found: self.platform_found(),
             p2p_online: self.settings.p2p_online,

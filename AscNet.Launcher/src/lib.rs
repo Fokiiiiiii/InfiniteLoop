@@ -1,6 +1,7 @@
 #[cfg(windows)]
 pub mod access;
 pub mod backend;
+pub mod dbtool;
 pub mod download;
 pub mod fps;
 pub mod bundle;

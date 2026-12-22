@@ -1,6 +1,7 @@
 ﻿using AscNet.Common.Database;
 using AscNet.Common.Util;
 using AscNet.Common.MsgPack;
+using AscNet.GameServer.Game;
 using AscNet.GameServer.Handlers;
 using AscNet.Table.V2.share.character;
 using AscNet.Table.V2.share.character.enhanceskill;
@@ -48,6 +49,18 @@ namespace AscNet.GameServer.Commands
 
         public override void Execute()
         {
+            try
+            {
+                Run();
+            }
+            catch (PlayerBuildException ex)
+            {
+                throw Fail(ex.Message);
+            }
+        }
+
+        void Run()
+        {
             Target = Target.ToLowerInvariant();
             switch (Op.ToLowerInvariant())
             {
@@ -75,15 +88,7 @@ namespace AscNet.GameServer.Commands
             RewardApplicationResult result;
             if (Target == "all")
             {
-                HashSet<uint> ownedCharacterIds = session.character.Characters
-                    .Select(character => character.Id)
-                    .ToHashSet();
-                IEnumerable<Reward> rewards = TableReaderV2.Parse<CharacterTable>()
-                    .Where(character => Character.IsOwnableCharacter((uint)character.Id)
-                        && !ownedCharacterIds.Contains((uint)character.Id))
-                    .Select(character => new Reward { Id = character.Id, Type = RewardType.Character });
-
-                result = RewardHandler.ApplyRewards(rewards, session);
+                result = PlayerBuild.AddMissingCharacters(session);
             }
             else
             {
@@ -96,18 +101,18 @@ namespace AscNet.GameServer.Commands
             result.SendPushes(session);
         }
 
-        // ---- table limits (authoritative: Resources/table/share) ----
+        // ---- table limits (authoritative: Resources/table/share; shared with the database tool) ----
 
-        static CharacterTable Template(CharacterData character) =>
-            TableReaderV2.Parse<CharacterTable>().Find(row => row.Id == character.Id)
-                ?? throw Fail($"Character {character.Id} is not in the character table.");
+        static CharacterTable Template(CharacterData character) => PlayerBuild.Template(character);
+        static int MaxLevel(CharacterData character) => PlayerBuild.MaxLevel(character);
+        static List<int> Grades(CharacterData character) => PlayerBuild.Grades(character);
+        static List<int> Qualities(CharacterData character) => PlayerBuild.Qualities(character);
+        static int MaxStar(CharacterData character, int quality) => PlayerBuild.MaxStar(character, quality);
+        static List<int> TrustLevels(CharacterData character) => PlayerBuild.TrustLevels(character);
+        int SkillCap(CharacterData character, int skillId) => PlayerBuild.SkillCap(session, character, skillId);
 
-        static int MaxLevel(CharacterData character) =>
-            Character.characterLevelUpTemplates
-                .Where(row => row.Type == Template(character).LevelUpTemplateId)
-                .Select(row => row.Level)
-                .DefaultIfEmpty()
-                .Max();
+        internal static void MaxProgress(Session session, CharacterData character, List<int> newGatherIds) =>
+            PlayerBuild.MaxProgress(session, character, newGatherIds);
 
         static List<int> Grades(CharacterData character) =>
             TableReaderV2.Parse<CharacterGradeTable>().Where(row => row.CharacterId == character.Id)
@@ -205,17 +210,7 @@ namespace AscNet.GameServer.Commands
             SaveAndPush([character], [], [], false);
         }
 
-        void SetSkill(CharacterData character, int skillId, int level)
-        {
-            CharacterSkill skill = character.SkillList.Find(row => row.Id == (uint)skillId)
-                ?? throw Fail($"Character {character.Id} has no unlocked skill {skillId}. Skills: " +
-                    string.Join(",", character.SkillList.Select(row => row.Id)));
-            int cap = SkillCap(character, skillId);
-            if (level < 1 || level > cap)
-                throw Fail($"Skill {skillId} level must be 1-{Math.Max(cap, 0)} (battle cap {Character.SkillEffectMaxLevel(skillId)} " +
-                    $"minus resonance, overrun and Border Pact levels, upgrade terminal {Character.SkillUpgradeTerminalLevel(skillId)}).");
-            skill.Level = level;
-        }
+        void SetSkill(CharacterData character, int skillId, int level) => PlayerBuild.SetSkillLevel(session, character, skillId, level);
 
         // Enhance (awakening) groups already unlocked, plus groups whose unlock condition is met.
         void SetAwaken(CharacterData character, int? requested) => SetAwaken(session, character, requested);

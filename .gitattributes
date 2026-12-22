@@ -5,6 +5,7 @@
 Mods/**/*.lua text eol=lf
 Mods/**/*.diff text eol=lf
 Mods/**/*.tab text eol=crlf
+Resources/table/share/fuben/StageFightEvent.tsv whitespace=-blank-at-eol
 
 ###############################################################################
 # Set default behavior for command prompt diff.

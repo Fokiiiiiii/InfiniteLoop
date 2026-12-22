@@ -18,7 +18,7 @@ on:
       - "test_proxy.py"
       - ".github/workflows/server-ci.yml"
   push:
-    branches: [master]
+    branches: [main, master]
     paths:
       - "AscNet/**"
       - "AscNet.Common/**"
@@ -58,18 +58,16 @@ jobs:
   server-test:
     name: .NET 8 server build & tests
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
     steps:
       - uses: actions/checkout@v5
+      # MongoDB starts in the background so its image pull overlaps the build instead of delaying the job start.
+      - name: Start MongoDB
+        run: |
+          nohup sh -c 'docker run -d --name mongo -p 27017:27017 mongo:7' > "$RUNNER_TEMP/mongo-start.log" 2>&1 &
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
@@ -79,31 +77,38 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+      # The harness references AscNet, AscNet.SDKServer and AscNet.Common, so one build compiles the whole server.
       - name: Build server and test harness
         run: |
-          dotnet build AscNet/AscNet.csproj
-          dotnet build AscNet.Test/AscNet.Test.csproj
-      - name: Configure isolated test database
+          dotnet restore AscNet.Test/AscNet.Test.csproj
+          dotnet build AscNet.Test/AscNet.Test.csproj --no-restore
+      - name: Wait for MongoDB
         run: |
-          # Guild compatibility tests require a database name starting with ascnet_manual_full.
-          echo '{"Database":{"Name":"ascnet_manual_full_ci"}}' > AscNet.Test/bin/Debug/net8.0/Configs/config.json
+          for i in $(seq 1 90); do
+            if docker exec mongo mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' 2>/dev/null | grep -q 1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/mongo-start.log"
+          docker logs mongo || true
+          exit 1
+      # Each switch runs in its own process with its own database (ascnet_manual_full_ci_<n>; guild tests need the
+      # ascnet_manual_full prefix) and DB tool folder, four at a time. Longest first.
       - name: Run focused regression tests
-        working-directory: AscNet.Test/bin/Debug/net8.0
         run: |
-          set -euo pipefail
-          for sw in \
-            --security-validation-only \
-            --public-hosting-only \
-            --hot-path-perf-only \
-            --table-reader-concurrency-only \
-            --shop-compat-only \
-            --character-progression-compat-only \
-            --inventory-equip-compat-only \
+          AscNet.Test/run-tests.sh --jobs 4 -- \
+            --dbtool-only \
             --guild-core-compat-only \
+            --structural-invariants-only \
             --login-account-compat-only \
             --android-compat-only \
-            --structural-invariants-only; do
-            echo "::group::AscNet.Test $sw"
-            dotnet AscNet.Test.dll "$sw"
-            echo "::endgroup::"
-          done
+            --table-reader-concurrency-only \
+            --security-validation-only \
+            --hot-path-perf-only \
+            --character-progression-compat-only \
+            --inventory-equip-compat-only \
+            --public-hosting-only \
+            --p2p-only \
+            --p2p-bridge-only \
+            --shop-compat-only

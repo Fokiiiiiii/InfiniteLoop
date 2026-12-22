@@ -951,6 +951,12 @@ pub struct LocalRuntime {
     native: crate::mac::setup::Runtime,
     plan: crate::backend::Plan,
     origin: String,
+    /// The server's HTTP port, for the database tool's token file.
+    sdk_port: u16,
+    /// Where the server keeps the database tool's token file (see `dbtool`).
+    data_tool_dir: PathBuf,
+    /// When the launcher started the server; `None` when it found one already running.
+    server_started: Option<std::time::SystemTime>,
     _operation: Option<OperationPermit>,
 }
 
@@ -1046,11 +1052,15 @@ impl LocalRuntime {
             progress("Starting AscNet server");
             let origin = format!("http://127.0.0.1:{}", build.sdk_port);
             let server_log = RotatingLog::open(root.join("logs/server.log"), BACKEND_LOG_LIMIT)?;
+            let data_tool_dir = crate::dbtool::directory(&root);
+            let server_started = std::time::SystemTime::now();
             let mut server = OwnedChild(
                 Command::new(&build.dotnet)
                     .arg(build.server_directory.join("AscNet.dll"))
                     .args(["--urls", &origin])
                     .current_dir(&build.resource_directory)
+                    .env(crate::dbtool::DIRECTORY_ENV, &data_tool_dir)
+                    .env(crate::dbtool::PERSISTENT_CONFIG_ENV, root.join("config.json"))
                     .env("ASCNET_GATE_FALLBACK_USERNAME", "")
                     .env("ASCNET_PUBLIC_HTTP_ORIGIN", &origin)
                     .env("ASCNET_GAME_BIND_ADDRESS", "127.0.0.1")
@@ -1078,6 +1088,9 @@ impl LocalRuntime {
                 job,
                 plan: crate::backend::Plan::OWN,
                 origin,
+                sdk_port: build.sdk_port,
+                data_tool_dir,
+                server_started: Some(server_started),
                 _operation: Some(operation),
             })
         }
@@ -1091,6 +1104,11 @@ impl LocalRuntime {
     /// What was started and what was found already running.
     pub fn plan(&self) -> crate::backend::Plan {
         self.plan
+    }
+
+    /// The database tool's address (token included: never log it), once the server has written its token file.
+    pub fn data_tool(&self) -> std::result::Result<crate::dbtool::Access, crate::dbtool::Unavailable> {
+        crate::dbtool::read(&self.data_tool_dir, self.sdk_port, self.server_started)
     }
 
     pub fn stop(&mut self) -> Result<()> {

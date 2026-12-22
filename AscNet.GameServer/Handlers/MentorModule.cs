@@ -656,6 +656,23 @@ namespace AscNet.GameServer.Handlers
                             list.Add(BuildPlayerInfoLocked(candidate, studentRecord: null, session));
                         }
                     }
+
+                    if (list.Count < maxRecommend)
+                    {
+                        int beMentorLv = Cfg("BeMentorLv");
+                        foreach (P2P.P2PPeerRecord remote in P2P.P2PBridge.SnapshotPeers())
+                        {
+                            if (list.Count >= maxRecommend) break;
+                            if (caller.Social.Blocked.ContainsKey(remote.Uid)) continue;
+                            if (callerState.TeacherId == remote.Uid || callerState.Students.Any(s => s.PlayerId == remote.Uid)) continue;
+                            int remoteLevel = Math.Max(1, remote.Profile?.Level ?? 1);
+                            bool remoteEligible = callerState.PlayerType == TypeStudent
+                                ? remoteLevel >= beMentorLv
+                                : remoteLevel < graduateLv;
+                            if (!remoteEligible) continue;
+                            list.Add(BuildRemoteMentorPlayerInfo(remote, studentRecord: null));
+                        }
+                    }
                 }
             }
             session.SendResponse(new GetMentorRecommendPlayerListResponse { Code = 0, RecommendList = list }, packet.Id);

@@ -86,6 +86,9 @@ dotnet build AscNet/AscNet.csproj
 # Run the compatibility harness
 dotnet run --project AscNet.Test/AscNet.Test.csproj
 
+# Run several focused switches side by side, each with its own database (what Server CI does)
+AscNet.Test/run-tests.sh --jobs 4 -- --dbtool-only --guild-core-compat-only --p2p-only
+
 # List bridge options or run with a managed local MongoDB
 python3 run_steam.py --help
 python3 run_steam.py --with-mongo

@@ -658,6 +658,8 @@ impl Runtime {
                 .arg(build.server_directory.join("AscNet.dll"))
                 .args(["--urls", &origin])
                 .current_dir(&build.resource_directory)
+                .env(crate::dbtool::DIRECTORY_ENV, crate::dbtool::directory(root))
+                .env(crate::dbtool::PERSISTENT_CONFIG_ENV, root.join("config.json"))
                 .env("ASCNET_GATE_FALLBACK_USERNAME", "")
                 .env("ASCNET_PUBLIC_HTTP_ORIGIN", &origin)
                 .env("ASCNET_GAME_BIND_ADDRESS", "127.0.0.1")
