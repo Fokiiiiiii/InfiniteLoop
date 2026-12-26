@@ -1169,7 +1169,7 @@ system_bind=()
     def test_verified_commands_do_not_start_rish_a_second_time_for_the_check(self):
         package = "com.kurogame.punishing.grayraven.en"
         for verb in ("stage", "remove"):
-            for verified, expected in ((True, ["cradle_busy="]), (False, ["id", "cradle_busy="])):
+            for verified, expected in ((True, ["exec 2>&1; cradle_busy="]), (False, ["id", "exec 2>&1; cradle_busy="])):
                 with self.subTest(command=verb, verified=verified):
                     argv = ["modctl", "--rish", "rish"] + (["--verified"] if verified else []) + [verb, "--package", package, "--bundle", "e6b53fac297abd1a.uab"]
                     with patch("modctl.subprocess.run") as run, patch.object(sys, "argv", argv):
