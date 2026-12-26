@@ -1045,7 +1045,7 @@ class RishClient:
                 started = guarded_script(script, max(0, min(DEVICE_WAIT_SECONDS, int(timeout) // 3)))
             else:
                 started = f"sh -c {shlex.quote(script)}; status=$?"
-            script = f"{started}; printf '\\n__ASCNET_EXIT_{nonce}__:%s\\n' \"$status\""
+            script = f"exec 2>&1; {started}; printf '\\n__ASCNET_EXIT_{nonce}__:%s\\n' \"$status\""
         def safe(value: str | bytes | None) -> str:
             value = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
             return redact_client_log(value) if redact else value
