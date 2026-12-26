@@ -151,6 +151,32 @@ class ModControlTests(unittest.TestCase):
             self.assertEqual("done", client.run("test", timeout=4))
             self.assertLess(time.monotonic() - start, 5)
 
+    def test_rish_reassembles_marker_split_between_output_descriptors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rish = Path(directory) / "rish"
+            rish.write_text('''#!/usr/bin/env python3
+import re, sys
+marker = re.search(r"__ASCNET_EXIT_[0-9a-f]+__", sys.argv[2]).group()
+sys.stdout.write("result\\n" + marker[:12]); sys.stdout.flush()
+sys.stderr.write(marker[12:30]); sys.stderr.flush()
+sys.stdout.write(marker[30:] + ":0\\n"); sys.stdout.flush()
+''')
+            rish.chmod(0o755)
+            self.assertEqual("result", RishClient(str(rish)).run("ignored", verify_exit=True))
+
+    def test_rish_split_marker_keeps_real_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            rish = Path(directory) / "rish"
+            rish.write_text('''#!/usr/bin/env python3
+import re, sys
+marker = re.search(r"__ASCNET_EXIT_[0-9a-f]+__", sys.argv[2]).group()
+sys.stderr.write("detector failed\\n" + marker[:15]); sys.stderr.flush()
+sys.stdout.write(marker[15:] + ":7\\n"); sys.stdout.flush()
+''')
+            rish.chmod(0o755)
+            with self.assertRaisesRegex(RuntimeError, "exit 7"):
+                RishClient(str(rish)).run("ignored", verify_exit=True)
+
     def test_rish_timeout_preserves_partial_file_output(self):
         with tempfile.TemporaryDirectory() as directory:
             rish = Path(directory) / "rish"

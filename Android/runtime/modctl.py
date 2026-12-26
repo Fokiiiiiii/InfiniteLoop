@@ -981,26 +981,28 @@ class RishClient:
         return [self.executable, "-c", script]
 
     def _invoke(self, script: str, env: dict, timeout: int):
-        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        # Some rish builds split even a single remote write across their two local descriptors.
+        # One shared open file preserves the chunks' arrival order, including completion markers.
+        with tempfile.TemporaryFile() as stdout:
             def read_output(file):
                 file.seek(0)
                 return file.read().decode("utf-8", errors="replace")
             try:
                 # No input: a terminal inherited here would make rish join the command's error output into its output.
                 result = subprocess.run(self._command(script), check=False, stdin=subprocess.DEVNULL,
-                                        stdout=stdout, stderr=stderr, env=env, timeout=timeout)
+                                        stdout=stdout, stderr=stdout, env=env, timeout=timeout)
             except subprocess.TimeoutExpired as error:
                 # The timeout ends only rish's own script; its app_process child (the Shizuku client) would go on, and
                 # with it the command Shizuku runs for it, overlapping the next attempt.
-                stopped = stop_output_holders(stdout, stderr)
+                stopped = stop_output_holders(stdout)
                 if stopped:
                     trace("rish", f"timed out: stopped {len(stopped)} leftover rish process(es)")
                 raise subprocess.TimeoutExpired(error.cmd, error.timeout,
                                                 output=read_output(stdout) or error.stdout,
-                                                stderr=read_output(stderr) or error.stderr) from None
+                                                stderr=error.stderr) from None
             return subprocess.CompletedProcess(result.args, result.returncode,
                                                read_output(stdout) or result.stdout or "",
-                                               read_output(stderr) or result.stderr or "")
+                                               result.stderr or "")
 
     def connect(self, attempts: int = 3, delay: float = 1.5) -> None:
         """Checks that rish reaches Shizuku (`id` must report the shell user) before any real command is sent.
@@ -1099,7 +1101,7 @@ class RishClient:
                 fail("rish command completion status is invalid")
             if status != "0":
                 # The command's last error line says why (scripts print a plain reason before exiting).
-                reasons = [line.strip() for line in safe(stderr).splitlines() if line.strip()]
+                reasons = [line.strip() for line in safe(stderr or stdout).splitlines() if line.strip()]
                 reason = reasons[-1][:500] if reasons else ""
                 fail(f"{reason} (rish command failed with exit {status})" if reason else f"rish command failed with exit {status}")
         stderr = safe(stderr)
